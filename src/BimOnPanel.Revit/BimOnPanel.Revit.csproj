@@ -1,0 +1,95 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- 대상 버전 전환: dotnet build -p:RevitVersion=2026 (기본 2025)
+       실측(2026-08-03): 2025·2026 = .NET 8 / 2027 = .NET 10, 2027은 설치 경로도 D: 드라이브 -->
+  <PropertyGroup>
+    <RevitVersion Condition="'$(RevitVersion)' == ''">2025</RevitVersion>
+    <TargetFramework Condition="'$(RevitVersion)' == '2027'">net10.0-windows</TargetFramework>
+    <TargetFramework Condition="'$(TargetFramework)' == ''">net8.0-windows</TargetFramework>
+    <DefineConstants>$(DefineConstants);REVIT$(RevitVersion)</DefineConstants>
+    <!-- 버전별 산출물이 섞이지 않도록 출력 폴더를 분리 -->
+    <BaseOutputPath>bin\$(RevitVersion)\</BaseOutputPath>
+    <BaseIntermediateOutputPath>obj\$(RevitVersion)\</BaseIntermediateOutputPath>
+  </PropertyGroup>
+
+  <PropertyGroup>
+    <UseWPF>true</UseWPF>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <PlatformTarget>x64</PlatformTarget>
+    <!-- WebView2 네이티브 로더(WebView2Loader.dll)를 출력 루트에 배치 (Revit 애드인 로딩 경로 문제 대응) -->
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>false</SelfContained>
+    <AppendRuntimeIdentifierToOutputPath>false</AppendRuntimeIdentifierToOutputPath>
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+  </PropertyGroup>
+
+  <!-- 설치 경로는 버전마다 다르다 (실측: 2025는 C:, 2026·2027은 D:) -->
+  <PropertyGroup>
+    <RevitApiDir Condition="Exists('C:\Program Files\Autodesk\Revit $(RevitVersion)')">C:\Program Files\Autodesk\Revit $(RevitVersion)</RevitApiDir>
+    <RevitApiDir Condition="'$(RevitApiDir)' == '' And Exists('D:\Program Files\Autodesk\Revit $(RevitVersion)')">D:\Program Files\Autodesk\Revit $(RevitVersion)</RevitApiDir>
+  </PropertyGroup>
+
+  <Target Name="CheckRevitApiDir" BeforeTargets="BeforeBuild" Condition="'$(RevitApiDir)' == ''">
+    <Error Text="Revit $(RevitVersion) 설치를 찾지 못했습니다. -p:RevitApiDir=&lt;경로&gt; 로 지정하세요." />
+  </Target>
+
+  <!-- 버전별 bin\obj가 여러 개 생기므로 기본 글롭에서 통째로 제외한다
+       (제외하지 않으면 다른 버전의 생성 AssemblyInfo.cs까지 컴파일되어 CS0579 중복 오류) -->
+  <ItemGroup>
+    <Compile Remove="bin\**;obj\**" />
+    <None Remove="bin\**;obj\**" />
+    <Content Remove="bin\**;obj\**" />
+    <EmbeddedResource Remove="bin\**;obj\**" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- 스펙 §5.4: RevitAPI(.UI).dll Copy Local = False -->
+    <Reference Include="RevitAPI">
+      <HintPath>$(RevitApiDir)\RevitAPI.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="RevitAPIUI">
+      <HintPath>$(RevitApiDir)\RevitAPIUI.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.2903.40" />
+    <ProjectReference Include="..\BimOnPanel.Engine\BimOnPanel.Engine.csproj" />
+    <ProjectReference Include="..\BimOnPanel.Contracts\BimOnPanel.Contracts.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- 채팅 UI (단일 HTML) — 출력의 UI\ 폴더로 복사, WebView2 가상 호스트로 서빙 -->
+    <Content Include="..\BimOnPanel.UI\UI_panel.html" Link="UI\UI_panel.html" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\..\config\mcp*.json" Link="config\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\BimOnPanel.Shell\BimOnPanel.Shell.csproj" />
+  </ItemGroup>
+
+  <!-- Debug 빌드 시 .addin 매니페스트를 해당 버전 애드인 폴더로 배포 (Assembly 경로를 버전별 출력으로 치환) -->
+  <Target Name="DeployAddinManifest" AfterTargets="Build" Condition="'$(Configuration)' == 'Debug'">
+    <PropertyGroup>
+      <AddinTargetDir>$(APPDATA)\Autodesk\Revit\Addins\$(RevitVersion)</AddinTargetDir>
+      <BuiltAddinPath>$(MSBuildProjectDirectory)\$(OutputPath)BimOnPanel.Revit.dll</BuiltAddinPath>
+    </PropertyGroup>
+    <MakeDir Directories="$(AddinTargetDir)" />
+    <WriteLinesToFile File="$(AddinTargetDir)\BimOnPanel.addin" Overwrite="true" Encoding="UTF-8"
+      Lines="&lt;?xml version=&quot;1.0&quot; encoding=&quot;utf-8&quot;?&gt;;
+&lt;RevitAddIns&gt;;
+  &lt;AddIn Type=&quot;Application&quot;&gt;;
+    &lt;Name&gt;BimOn Panel&lt;/Name&gt;;
+    &lt;Assembly&gt;$(BuiltAddinPath)&lt;/Assembly&gt;;
+    &lt;AddInId&gt;8f3a2b1c-6d4e-4a90-9c21-b5e7d0f1a2b3&lt;/AddInId&gt;;
+    &lt;FullClassName&gt;BimOnPanel.Revit.App&lt;/FullClassName&gt;;
+    &lt;VendorId&gt;PARK&lt;/VendorId&gt;;
+    &lt;VendorDescription&gt;Park Jung Geun (sojunbeer119@gmail.com) — BimOn Panel (Powered by Claude)&lt;/VendorDescription&gt;;
+  &lt;/AddIn&gt;;
+&lt;/RevitAddIns&gt;" />
+  </Target>
+
+</Project>

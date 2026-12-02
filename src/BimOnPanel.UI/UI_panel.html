@@ -1,0 +1,808 @@
+<!DOCTYPE html>
+<!-- ============================================================
+[파일 역할] BimOn Panel 채팅 UI (단일 파일 — 빌드 체인 없음, WebView2 가상 호스트로 로드)
+[핵심 로직] handleHostMessage — C#→JS 렌더 분기 / send — JS→C# 사용자 턴 전송
+[연결 문서] docs/FLOW.md #시나리오-3, BIMON_PANEL_SPEC.md §5.5·F1
+[최종 동기화] 2026-12-01
+============================================================ -->
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>BimOn Panel</title>
+<style>
+  :root {
+    --bg: #f7f7f8; --panel: #ffffff; --border: #e2e2e6;
+    --text: #1a1a1f; --muted: #71717a;
+    --accent: #2563eb; --accent-soft: #dbeafe;
+    --warn-bg: #fef9ec; --warn-border: #f0d47e;
+    --err: #b91c1c; --ok: #15803d;
+  }
+  * { box-sizing: border-box; margin: 0; }
+  html, body { height: 100%; }
+  body {
+    font-family: "Segoe UI", "Malgun Gothic", system-ui, sans-serif;
+    font-size: 13px; color: var(--text); background: var(--bg);
+    display: flex; flex-direction: column; position: relative;
+  }
+
+  header {
+    padding: 6px 10px; background: var(--panel); border-bottom: 1px solid var(--border);
+    flex-shrink: 0; display: flex; flex-direction: column; gap: 4px;
+  }
+  header .row { display: flex; align-items: center; gap: 6px; min-width: 0; }
+  header .title { font-weight: 600; white-space: nowrap; }
+  header .badge {
+    font-size: 11px; color: var(--muted); background: var(--bg);
+    border: 1px solid var(--border); border-radius: 10px; padding: 1px 8px;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 45%;
+  }
+  header .hdrbtns { margin-left: auto; display: flex; gap: 4px; flex-shrink: 0; }
+  header .hdrbtns button {
+    font: inherit; font-size: 11px; padding: 2px 7px; border-radius: 6px; white-space: nowrap;
+    border: 1px solid var(--border); background: var(--bg); cursor: pointer; color: var(--text);
+  }
+  header .hdrbtns button:hover { border-color: var(--accent); color: var(--accent); }
+  header .powered {
+    font-size: 10px; color: var(--muted); margin-left: auto;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+
+  .handoff {
+    align-self: stretch; background: #eef2ff; border: 1px solid #a5b4fc;
+    border-radius: 10px; padding: 10px 12px;
+  }
+  .handoff .t { font-weight: 600; margin-bottom: 6px; color: #3730a3; }
+  .handoff ol { margin: 0 0 8px 18px; padding: 0; line-height: 1.6; }
+  .handoff code {
+    font-family: Consolas, monospace; font-size: 11px; background: #fff;
+    border: 1px solid var(--border); border-radius: 4px; padding: 1px 5px; word-break: break-all;
+  }
+  .handoff button {
+    font: inherit; font-size: 12px; padding: 4px 10px; border-radius: 6px;
+    border: 1px solid var(--border); background: #fff; cursor: pointer;
+  }
+
+  #chat { flex: 1; overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+
+  .msg { max-width: 92%; padding: 8px 11px; border-radius: 10px; white-space: pre-wrap; word-break: break-word; line-height: 1.5; }
+  .msg.user { align-self: flex-end; background: var(--accent); color: #fff; border-bottom-right-radius: 3px; }
+  .msg.assistant { align-self: flex-start; background: var(--panel); border: 1px solid var(--border); border-bottom-left-radius: 3px; }
+  .msg.error { align-self: stretch; background: #fef2f2; border: 1px solid #fca5a5; color: var(--err); }
+
+  .chip {
+    align-self: flex-start; font-size: 11px; color: var(--muted);
+    background: var(--panel); border: 1px dashed var(--border); border-radius: 8px; padding: 3px 9px;
+  }
+  .chip.done { border-style: solid; color: var(--ok); }
+  .chip.err { border-style: solid; color: var(--err); }
+
+  .perm {
+    align-self: stretch; background: var(--warn-bg); border: 1px solid var(--warn-border);
+    border-radius: 10px; padding: 10px 12px;
+  }
+  .perm .tool { font-weight: 600; margin-bottom: 4px; }
+  .perm .input { font-family: Consolas, monospace; font-size: 11px; color: var(--muted); word-break: break-all; margin-bottom: 8px; }
+  .perm .btns { display: flex; gap: 6px; }
+  .perm button {
+    font-size: 12px; padding: 4px 10px; border-radius: 6px; border: 1px solid var(--border);
+    background: var(--panel); cursor: pointer;
+  }
+  .perm button.allow { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .perm .decided { font-size: 12px; color: var(--muted); }
+
+  .perm.proposal { background: var(--accent-soft); border-color: #93b4f5; }
+  .perm.proposal .tool { color: #1e40af; }
+  .perm.proposal .change { font-size: 13px; margin-bottom: 6px; }
+
+  #selChip {
+    font-size: 11px; color: var(--muted); padding: 4px 12px 0;
+    display: flex; align-items: center; gap: 5px;
+  }
+  #selChip.active { color: var(--accent); font-weight: 500; }
+
+
+  /* 복원된 이전 대화 — 현재 대화와 구분되게 흐리게 */
+  .msg.history { opacity: 0.62; }
+  .chip.history { opacity: 0.62; }
+  .divider {
+    align-self: center; font-size: 10px; color: var(--muted);
+    padding: 2px 0; letter-spacing: 0.5px;
+  }
+
+  footer { flex-shrink: 0; background: var(--panel); border-top: 1px solid var(--border); }
+  #status { font-size: 11px; color: var(--muted); padding: 4px 12px; display: flex; align-items: center; gap: 6px; }
+  #status .dot { width: 7px; height: 7px; border-radius: 50%; background: #9ca3af; flex-shrink: 0; }
+  #status.busy .dot { background: var(--accent); animation: pulse 1s infinite; }
+  #status.connected .dot { background: var(--ok); }
+  #status.error .dot { background: var(--err); }
+  #statusText { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #connectBtn {
+    margin-left: auto; font: inherit; font-size: 11px; padding: 2px 9px; border-radius: 6px;
+    border: 1px solid var(--accent); background: var(--accent-soft); color: #1e40af;
+    cursor: pointer; display: none; flex-shrink: 0;
+  }
+  #connectBtn.show { display: block; }
+  @keyframes pulse { 50% { opacity: 0.3; } }
+
+  #inputRow { display: flex; gap: 6px; padding: 8px 12px 10px; }
+  #input {
+    flex: 1; resize: none; font: inherit; padding: 7px 10px;
+    border: 1px solid var(--border); border-radius: 8px; outline: none; max-height: 100px;
+  }
+  #input:focus { border-color: var(--accent); }
+  #sendBtn, #stopBtn {
+    font: inherit; padding: 0 14px; border-radius: 8px; cursor: pointer; border: none;
+  }
+  #sendBtn { background: var(--accent); color: #fff; }
+  #sendBtn:disabled { background: #c7c9d1; cursor: default; }
+  #stopBtn { background: #fee2e2; color: var(--err); display: none; }
+  #captureBtn { background: var(--bg); border: 1px solid var(--border); padding: 0 10px; font-size: 15px; }
+
+  /* 주석 오버레이 (E3) */
+  #annotate {
+    position: absolute; inset: 0; background: var(--panel); z-index: 20;
+    display: none; flex-direction: column;
+  }
+  #annotate.open { display: flex; }
+  #annoBar {
+    display: flex; align-items: center; gap: 4px; padding: 6px 10px;
+    border-bottom: 1px solid var(--border); flex-shrink: 0; flex-wrap: wrap;
+  }
+  #annoBar button {
+    font: inherit; font-size: 12px; padding: 3px 8px; border-radius: 6px;
+    border: 1px solid var(--border); background: var(--panel); cursor: pointer;
+  }
+  #annoBar button.on { background: var(--accent-soft); border-color: var(--accent); color: #1e40af; }
+  #annoBar .sw { width: 16px; height: 16px; border-radius: 50%; cursor: pointer; border: 2px solid transparent; }
+  #annoBar .sw.on { border-color: var(--text); }
+  #annoStage { flex: 1; overflow: auto; padding: 8px; background: #f0f0f2; text-align: center; }
+  #annoWrap { position: relative; display: inline-block; max-width: 100%; }
+  #annoWrap img, #annoWrap canvas { display: block; max-width: 100%; height: auto; }
+  #annoWrap canvas { position: absolute; inset: 0; cursor: crosshair; touch-action: none; }
+  #annoTextInput {
+    position: absolute; font: inherit; font-size: 14px; padding: 2px 4px;
+    border: 1px solid var(--accent); border-radius: 4px; display: none; z-index: 5;
+  }
+  #annoFoot { display: flex; gap: 6px; padding: 8px 10px; border-top: 1px solid var(--border); flex-shrink: 0; }
+  #annoText { flex: 1; font: inherit; padding: 6px 9px; border: 1px solid var(--border); border-radius: 8px; outline: none; }
+  #annoSend { background: var(--accent); color: #fff; border: none; border-radius: 8px; padding: 0 12px; cursor: pointer; }
+  #annoCancel { background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 0 10px; cursor: pointer; }
+</style>
+</head>
+<body>
+  <header>
+    <div class="row">
+      <span class="title">BimOn Panel</span>
+      <span class="hdrbtns">
+        <button id="handoffBtn" title="대화를 복사해 Claude·ChatGPT·Gemini에서 이어가기">⇄ 다른 AI에서 이어가기</button>
+        <button id="exportBtn" title="대화를 Markdown 파일로 내보내기">⬇ 내보내기</button>
+        <button id="newThreadBtn" title="이 문서의 대화를 새로 시작">✚ 새 대화</button>
+      </span>
+    </div>
+    <div class="row">
+      <label>AI <select id="providerSelect" aria-label="AI 선택"><option value="claude">Claude</option><option value="gpt">GPT (ChatGPT 계정)</option><option value="gemini">Gemini (Google 계정)</option></select></label>
+      <label>모델 <select id="modelSelect" aria-label="모델 선택"></select></label>
+      <button id="applyAiBtn">적용</button><button id="refreshModelsBtn" title="로그인된 계정의 모델 목록 조회">모델 새로고침</button>
+      <span class="badge" id="modelBadge">Claude · Sonnet (설정)</span>
+      <span class="badge" id="mcpBadge">MCP —</span>
+      <span class="powered" id="poweredBadge">Powered by Claude</span>
+    </div>
+    <div class="row">
+      <span class="badge" id="accountBadge">Claude 계정 확인 중…</span>
+      <span class="badge" id="bridgeVersionBadge">BimOnMCP —</span>
+    </div>
+  </header>
+
+  <div id="aiCapability" style="padding:6px 16px;font-size:12px;color:#64748b">Claude · 대화 및 MCP 도구 실행</div>
+  <dialog id="continueDialog" style="max-width:540px;border:1px solid #cbd5e1;border-radius:12px;padding:20px">
+    <h3>다른 AI에서 이어가기</h3>
+    <p>현재 대화를 복사한 뒤 Claude·ChatGPT·Gemini 앱의 새 대화에 붙여넣으세요. 앱을 자동 실행하거나 계정 사이에 대화를 동기화하지 않습니다.</p>
+    <button id="copyChatBtn">대화 복사</button>
+    <button id="codeResumeBtn">Claude Code 세션 재개 안내</button>
+    <button id="closeContinueBtn">닫기</button>
+    <p id="continueHint" style="font-size:12px;color:#64748b"></p>
+  </dialog>
+  <div id="chat"></div>
+
+  <footer>
+    <div id="selChip">◇ 선택된 요소 없음</div>
+    <div id="status">
+      <span class="dot"></span><span id="statusText">초기화 중…</span>
+      <button id="connectBtn">연결</button>
+    </div>
+    <div id="inputRow">
+      <textarea id="input" rows="2" placeholder="무엇이든 물어보세요… (Enter 전송, Shift+Enter 줄바꿈)"></textarea>
+      <button id="captureBtn" title="활성 뷰 캡처 후 주석">📷</button>
+      <button id="stopBtn" title="응답 중지">■ 중지</button>
+      <button id="sendBtn">전송</button>
+    </div>
+  </footer>
+
+  <div id="annotate">
+    <div id="annoBar">
+      <button data-tool="pen" class="on">✏ 펜</button>
+      <button data-tool="arrow">↗ 화살표</button>
+      <button data-tool="rect">▭ 사각형</button>
+      <button data-tool="text">T 텍스트</button>
+      <span class="sw on" data-color="#e11d48" style="background:#e11d48"></span>
+      <span class="sw" data-color="#2563eb" style="background:#2563eb"></span>
+      <span class="sw" data-color="#f59e0b" style="background:#f59e0b"></span>
+      <button id="annoUndo" style="margin-left:auto">↶ 실행취소</button>
+      <button id="annoClear">전체 지움</button>
+    </div>
+    <div id="annoStage">
+      <div id="annoWrap">
+        <img id="annoImg" alt="캡처된 활성 뷰">
+        <canvas id="annoCanvas"></canvas>
+        <input id="annoTextInput" placeholder="메모 입력 후 Enter">
+      </div>
+    </div>
+    <div id="annoFoot">
+      <input id="annoText" placeholder="표시한 부분에 대해 무엇을 물어볼까요?">
+      <button id="annoCancel">취소</button>
+      <button id="annoSend">주석 첨부 전송</button>
+    </div>
+  </div>
+
+<script>
+"use strict";
+const chat = document.getElementById("chat");
+const input = document.getElementById("input");
+const sendBtn = document.getElementById("sendBtn");
+const stopBtn = document.getElementById("stopBtn");
+const statusEl = document.getElementById("status");
+const statusText = document.getElementById("statusText");
+
+let currentAssistant = null;   // 스트리밍 중인 어시스턴트 말풍선
+let runningChips = [];         // 실행 중인 도구 칩 (완료 시 앞에서부터 갱신)
+const proposalCards = new Map(); // 적용 승인된 제안 카드 (도구명 → 카드) — 결과 기록용
+let busy = false;
+let connected = false;
+let activeProvider = "claude", activeModel = "sonnet";
+let aiSelecting = false;
+const aiNames = { claude: "Claude", gpt: "GPT", gemini: "Gemini" };
+const providerSelect = document.getElementById("providerSelect");
+const modelSelect = document.getElementById("modelSelect");
+function updateAiControls() {
+  document.getElementById("applyAiBtn").disabled = busy || aiSelecting || !modelSelect.value;
+  providerSelect.disabled = busy || aiSelecting;
+  modelSelect.disabled = busy || aiSelecting;
+  document.getElementById("refreshModelsBtn").disabled = busy || aiSelecting;
+  document.getElementById("handoffBtn").disabled = busy;
+  document.getElementById("newThreadBtn").disabled = busy;
+  document.getElementById("captureBtn").disabled = busy || activeProvider !== "claude";
+}
+function loadModels() {
+  modelSelect.replaceChildren(); updateAiControls();
+  post({ type: "loadModels", provider: providerSelect.value });
+}
+providerSelect.addEventListener("change", loadModels);
+document.getElementById("refreshModelsBtn").addEventListener("click", loadModels);
+document.getElementById("applyAiBtn").addEventListener("click", () => {
+  aiSelecting = true; updateAiControls();
+  post({ type: "applyAI", provider: providerSelect.value, model: modelSelect.value });
+});
+let hostName = "";   // panelConfig에서 채워짐 ("Revit" / "AutoCAD")
+
+function post(msg) { window.chrome?.webview?.postMessage(msg); }
+
+function scrollDown() { chat.scrollTop = chat.scrollHeight; }
+
+function addEl(cls, tag = "div") {
+  const el = document.createElement(tag);
+  el.className = cls;
+  chat.appendChild(el);
+  scrollDown();
+  return el;
+}
+
+function setBusy(v) {
+  busy = v;
+  updateAiControls();
+  sendBtn.disabled = v;
+  stopBtn.style.display = v ? "block" : "none";
+  statusEl.classList.toggle("busy", v);
+}
+
+function send() {
+  const text = input.value.trim();
+  if (!text || busy) return;
+  addEl("msg user").textContent = text;
+  input.value = "";
+  setBusy(true);
+  currentAssistant = null;
+  post({ type: "sendUserMessage", text });
+}
+
+sendBtn.addEventListener("click", send);
+stopBtn.addEventListener("click", () => post({ type: "interrupt" }));
+input.addEventListener("keydown", e => {
+  if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); }
+});
+
+function ensureAssistant() {
+  if (!currentAssistant) currentAssistant = addEl("msg assistant");
+  return currentAssistant;
+}
+
+function handleHostMessage(m) {
+  switch (m.type) {
+    case "aiConfig":
+      activeProvider = m.provider; activeModel = m.model;
+      providerSelect.value = m.provider;
+      document.getElementById("modelBadge").textContent = aiNames[m.provider] + " · " + m.model + " (선택)";
+      document.getElementById("mcpBadge").textContent = m.provider === "claude" ? "MCP 확인 전" : "MCP 실행 미지원";
+      document.getElementById("aiCapability").textContent = m.capability;
+      document.getElementById("accountBadge").textContent = aiNames[m.provider] + " 계정 확인 중…";
+      document.getElementById("poweredBadge").textContent = "제작자: Park Jung Geun (sojunbeer119@gmail.com) · Powered by " + aiNames[m.provider];
+      loadModels(); updateAiControls();
+      break;
+    case "modelCatalog":
+      if (m.provider !== providerSelect.value) break;
+      modelSelect.replaceChildren();
+      if (m.error) {
+        document.getElementById("aiCapability").textContent = "모델 조회 실패: " + m.error;
+      } else {
+        for (const model of m.models) { const opt = document.createElement("option"); opt.value = model.id; opt.textContent = model.name; modelSelect.append(opt); }
+        if (m.models.some(x => x.id === activeModel) && m.provider === activeProvider) modelSelect.value = activeModel;
+        else modelSelect.value = m.models.find(x => x.isDefault)?.id || m.models[0]?.id || "";
+      }
+      updateAiControls(); break;
+    case "contextTransfer": {
+      const saved = Math.max(0, m.baselineCharacters - m.sentCharacters);
+      addEl("chip done").textContent = (m.continued ? "대화 이어감" : "대화 시작·복원") +
+        " · 전송 " + m.sentCharacters.toLocaleString() + "자 · 중복 입력 " + saved.toLocaleString() + "자 감소 (토큰 사용량 아님)";
+      break;
+    }
+    case "modelConfirmed":
+      document.getElementById("modelBadge").textContent = aiNames[m.provider] + " · " + m.model + " (실제 응답)";
+      break;
+    case "aiSelectionFinished": aiSelecting = false; updateAiControls(); break;
+    case "accountStatus":
+      document.getElementById("accountBadge").textContent = m.loggedIn
+        ? (m.email || "Claude 로그인 계정") + (m.subscription ? " · " + m.subscription : "")
+        : "Claude Code 로그인 필요 · claude auth login";
+      break;
+    case "mcpInstallation": {
+      const badge = document.getElementById("bridgeVersionBadge");
+      badge.textContent = "BimOnMCP " + m.version.split("+")[0];
+      badge.title = m.path;
+      if (m.version.startsWith("1.0.")) badge.textContent += " · 1.1 업데이트 필요";
+      break;
+    }
+    case "engineStatus":
+      if (m.state === "diag") { console.log("[engine]", m.detail); return; }
+      statusText.textContent = m.detail;
+      statusEl.classList.toggle("error", m.state === "error");
+      if (m.state === "error") setBusy(false);
+      break;
+
+    case "connectionState": {
+      const btn = document.getElementById("connectBtn");
+      connected = m.state === "connected";
+      statusEl.classList.toggle("connected", connected);
+      btn.classList.toggle("show", m.state === "disconnected" || m.state === "degraded");
+      btn.textContent = "연결";
+      btn.disabled = false;
+      if (m.state === "connecting") { btn.classList.remove("show"); }
+      break;
+    }
+
+    case "panelConfig":
+      if (m.creator) document.getElementById("poweredBadge").textContent =
+        "제작자: " + m.creator + " · Powered by Claude";
+      if (m.host) {
+        hostName = m.host;
+        document.querySelector("header .title").textContent = "BimOn Panel — " + m.host;
+        input.placeholder = m.host + "에 대해 무엇이든 물어보세요… (Enter 전송, Shift+Enter 줄바꿈)";
+      }
+      break;
+
+    case "sessionInfo":
+      document.getElementById("modelBadge").textContent = aiNames[activeProvider] + " · " + (m.model ?? activeModel) + " (실제 응답)";
+      document.getElementById("mcpBadge").textContent =
+        (m.mcpServers && m.mcpServers.length) ? m.mcpServers.join(" · ") : "MCP 없음";
+      break;
+
+    case "streamDelta": {
+      ensureAssistant().textContent += m.text;
+      scrollDown();
+      break;
+    }
+
+    case "toolStatus": {
+      const chip = addEl("chip");
+      chip.textContent = "🔧 " + m.name + " 실행 중…";
+      chip.dataset.name = m.name;
+      chip.dataset.toolUseId = m.toolUseId || "";
+      runningChips.push(chip);
+      currentAssistant = null; // 도구 후 응답은 새 말풍선으로
+      break;
+    }
+
+    case "toolResult": {
+      const index = runningChips.findIndex(c => c.dataset.toolUseId === m.toolUseId);
+      const chip = index >= 0 ? runningChips.splice(index, 1)[0] : null;
+      const states = {queued:"접수됨 · 대기", running:"실행 중", succeeded:"실행 완료 · 별도 검증 필요",
+        failed:"실패", cancelled:"취소됨", expired:"대기 기한 만료", unknown:"결과 불명 · 재실행 전 확인 필요"};
+      const jobLabel = m.job ? (states[m.job.Status] || m.job.Status) : null;
+      if (m.job) {
+        let row = [...chat.querySelectorAll("[data-job-id]")].find(e => e.dataset.jobId === m.job.JobId);
+        if (!row) { row = addEl("chip"); row.dataset.jobId = m.job.JobId; }
+        row.textContent = "작업 " + m.job.JobId + " — " + jobLabel +
+          (m.job.CancelRequested ? " · 취소 요청됨(중단 보장 없음)" : "") +
+          " · 검증: " + m.job.Verification;
+      }
+      if (chip) {
+        chip.classList.add(m.isError ? "err" : "done");
+        chip.textContent = (m.isError ? "⚠ " : "✔ ") + chip.dataset.name +
+          (jobLabel ? " — " + jobLabel : m.isError ? " 실패: " + m.summary : " 응답 수신");
+        chip.title = m.summary;
+        const card = proposalCards.get(m.toolUseId);
+        if (card) {
+          proposalCards.delete(m.toolUseId);
+          const r = document.createElement("div");
+          r.className = "decided";
+          r.textContent = jobLabel ? jobLabel : m.isError
+            ? "적용 실패: " + m.summary
+            : "도구 응답 수신 — 모델 반영 여부를 확인하세요.";
+          card.appendChild(r);
+        }
+      }
+      break;
+    }
+
+    case "threadResumed":
+      addEl("chip done").textContent =
+        "↩ 이전 대화를 이어갑니다 — " + (m.documentTitle || "") + " (" + (m.updatedAt || "") + ")";
+      break;
+
+    case "historyReplay": {
+      // 재복원(예: 데스크톱에서 돌아온 뒤) 시 이전 복원 블록은 걷어낸다
+      chat.querySelectorAll(".history, .divider").forEach(el => el.remove());
+      const frag = document.createDocumentFragment();
+      const head = document.createElement("div");
+      head.className = "divider";
+      head.textContent = "── 이전 대화 " + m.messages.length + "개 ──";
+      frag.appendChild(head);
+      for (const h of m.messages) {
+        const el = document.createElement("div");
+        if (h.role === "tool") {
+          el.className = "chip history";
+          el.textContent = "🔧 " + h.text;
+        } else {
+          el.className = "msg history " + (h.role === "user" ? "user" : "assistant");
+          el.textContent = h.text;
+        }
+        frag.appendChild(el);
+      }
+      const tail = document.createElement("div");
+      tail.className = "divider";
+      tail.textContent = "── 여기서부터 이어집니다 ──";
+      frag.appendChild(tail);
+      chat.insertBefore(frag, chat.firstChild);  // 복원 기록은 항상 맨 위에
+      scrollDown();
+      break;
+    }
+
+    case "threadCleared":
+      chat.replaceChildren(); currentAssistant = null; runningChips = []; proposalCards.clear();
+      addEl("chip").textContent = "✚ 새 대화를 시작했습니다.";
+      setBusy(false);
+      break;
+
+    case "handoffCard":
+      showHandoffCard(m);
+      setBusy(false);
+      break;
+
+    case "handoffEnded":
+      addEl("chip done").textContent = "↩ 패널이 대화를 되찾았습니다.";
+      break;
+
+    case "captureReady":
+      openAnnotate(m.dataUrl);
+      break;
+
+    case "captureFailed":
+      break;
+
+    case "contextChipUpdate": {
+      const chip = document.getElementById("selChip");
+      if (m.count > 0) {
+        chip.className = "active";
+        chip.textContent = "◆ 선택 " + m.count + "개" + (m.summary ? " — " + m.summary : "") + " (질문에 자동 첨부)";
+      } else {
+        chip.className = "";
+        chip.textContent = "◇ 선택된 요소 없음";
+      }
+      break;
+    }
+
+    case "proposalCard":
+    case "permissionRequest": {
+      const isProposal = m.type === "proposalCard";
+      const card = addEl(isProposal ? "perm proposal" : "perm");
+      const tool = document.createElement("div");
+      tool.className = "tool";
+      tool.textContent = (isProposal ? "🔧 모델 수정 제안: " : "권한 요청: ") + m.toolName;
+      card.appendChild(tool);
+      if (isProposal && m.summary) {
+        const ch = document.createElement("div");
+        ch.className = "change"; ch.textContent = m.summary;
+        card.appendChild(ch);
+      }
+      const inp = document.createElement("div");
+      inp.className = "input"; inp.textContent = m.input;
+      const btns = document.createElement("div");
+      btns.className = "btns";
+      const mk = (label, allow, always, primary) => {
+        const b = document.createElement("button");
+        b.textContent = label;
+        if (primary) b.className = "allow";
+        b.addEventListener("click", () => {
+          post({ type: "permissionResponse", requestId: m.requestId, allow, always });
+          btns.remove();
+          const d = document.createElement("div");
+          d.className = "decided"; d.textContent = "→ " + label;
+          card.appendChild(d);
+          if (isProposal && allow && m.toolUseId) proposalCards.set(m.toolUseId, card);
+        });
+        return b;
+      };
+      if (isProposal) {
+        btns.append(mk("적용", true, false, true), mk("거부", false, false, false));
+      } else {
+        btns.append(mk("허용", true, false, true), mk("세션 항상 허용", true, true, false), mk("거부", false, false, false));
+      }
+      card.append(inp, btns);
+      scrollDown();
+      break;
+    }
+
+    case "turnCompleted": {
+      if (m.isError) {
+        addEl("msg error").textContent = "오류: " + (m.resultText ?? m.subtype ?? "턴 실패");
+      } else if (m.resultText && (!currentAssistant || currentAssistant.textContent.trim() === "")) {
+        ensureAssistant().textContent = m.resultText; // 스트리밍이 비었을 때 최종 텍스트로 보강
+      }
+      // 미완료 도구 칩 정리
+      runningChips.forEach(c => { c.textContent = "? " + c.dataset.name + " 결과 미확인"; });
+      runningChips = [];
+      currentAssistant = null;
+      setBusy(false);
+      break;
+    }
+  }
+}
+
+/* ---------- 주석 오버레이 (E3) ---------- */
+const anno = {
+  el: document.getElementById("annotate"),
+  img: document.getElementById("annoImg"),
+  canvas: document.getElementById("annoCanvas"),
+  textInput: document.getElementById("annoTextInput"),
+  tool: "pen",
+  color: "#e11d48",
+  shapes: [],
+  drawing: null,
+};
+
+/* ---------- 스레드 관리 · 핸드오프 (Phase 3a) ---------- */
+document.getElementById("connectBtn").addEventListener("click", e => {
+  e.target.disabled = true;
+  e.target.textContent = "연결 중…";
+  post({ type: "connect" });
+});
+document.getElementById("handoffBtn").addEventListener("click", () => {
+  document.getElementById("codeResumeBtn").hidden = activeProvider !== "claude";
+  document.getElementById("continueHint").textContent = collectMarkdown() ? "복사 후에도 Panel 대화를 계속할 수 있습니다." : "아직 대화가 없습니다. 먼저 질문을 보내세요.";
+  document.getElementById("copyChatBtn").disabled = !collectMarkdown();
+  document.getElementById("continueDialog").showModal();
+});
+document.getElementById("closeContinueBtn").addEventListener("click", () => document.getElementById("continueDialog").close());
+document.getElementById("copyChatBtn").addEventListener("click", () => {
+  post({ type: "copyConversation", text: "다음은 BimOn Panel에서 나눈 대화입니다. 이 맥락을 바탕으로 이어서 도와주세요.\n\n" + collectMarkdown() });
+  document.getElementById("continueDialog").close();
+});
+document.getElementById("codeResumeBtn").addEventListener("click", () => {
+  document.getElementById("continueDialog").close(); post({ type: "handOff" });
+});
+document.getElementById("newThreadBtn").addEventListener("click", () => {
+  if (!busy) post({ type: "newThread" });
+});
+document.getElementById("exportBtn").addEventListener("click", () => {
+  post({ type: "exportMarkdown", markdown: collectMarkdown() });
+});
+
+/* 화면에 보이는 대화를 Markdown으로 수집 */
+function collectMarkdown() {
+  const lines = [];
+  for (const el of chat.children) {
+    const t = el.textContent.trim();
+    if (!t) continue;
+    if (el.classList.contains("user")) lines.push("## 나\n\n" + t);
+    else if (el.classList.contains("assistant")) lines.push("## " + aiNames[activeProvider] + "\n\n" + t);
+    else if (el.classList.contains("chip")) lines.push("> " + t);
+    else if (el.classList.contains("perm")) lines.push("> 권한/제안: " + t.replace(/\s+/g, " "));
+    else if (el.classList.contains("error")) lines.push("> 오류: " + t);
+  }
+  return lines.join("\n\n");
+}
+
+function showHandoffCard(m) {
+  const card = addEl("handoff");
+  const t = document.createElement("div");
+  t.className = "t"; t.textContent = "Claude Code에서 세션 재개";
+  const ol = document.createElement("ol");
+  for (const text of ["터미널에서 이 작업 폴더로 이동하세요: " + m.folder,
+    "다음 명령으로 재개하세요: " + m.command,
+    "앱은 자동으로 열리지 않습니다. Panel로 돌아오려면 아래 버튼을 누르세요."]) {
+    const li = document.createElement("li"); li.textContent = text; ol.append(li);
+  }
+  const btn = document.createElement("button");
+  btn.textContent = "↩ 패널로 되찾기";
+  btn.addEventListener("click", () => post({ type: "reclaim" }));
+  card.append(t, ol, btn);
+  scrollDown();
+}
+
+document.getElementById("captureBtn").addEventListener("click", () => {
+  if (busy) return;
+  post({ type: "captureView" });
+});
+
+document.querySelectorAll("#annoBar button[data-tool]").forEach(b => {
+  b.addEventListener("click", () => {
+    anno.tool = b.dataset.tool;
+    document.querySelectorAll("#annoBar button[data-tool]").forEach(x => x.classList.toggle("on", x === b));
+  });
+});
+document.querySelectorAll("#annoBar .sw").forEach(s => {
+  s.addEventListener("click", () => {
+    anno.color = s.dataset.color;
+    document.querySelectorAll("#annoBar .sw").forEach(x => x.classList.toggle("on", x === s));
+  });
+});
+document.getElementById("annoUndo").addEventListener("click", () => { anno.shapes.pop(); redraw(); });
+document.getElementById("annoClear").addEventListener("click", () => { anno.shapes = []; redraw(); });
+document.getElementById("annoCancel").addEventListener("click", closeAnnotate);
+document.getElementById("annoSend").addEventListener("click", sendAnnotated);
+document.getElementById("annoText").addEventListener("keydown", e => {
+  if (e.key === "Enter") sendAnnotated();
+});
+
+function openAnnotate(dataUrl) {
+  anno.shapes = [];
+  anno.img.onload = () => {
+    anno.canvas.width = anno.img.naturalWidth;
+    anno.canvas.height = anno.img.naturalHeight;
+    anno.canvas.style.width = anno.img.clientWidth + "px";
+    anno.canvas.style.height = anno.img.clientHeight + "px";
+    redraw();
+  };
+  anno.img.src = dataUrl;
+  anno.el.classList.add("open");
+}
+
+function closeAnnotate() {
+  anno.el.classList.remove("open");
+  anno.shapes = [];
+  anno.textInput.style.display = "none";
+  document.getElementById("annoText").value = "";
+}
+
+/* 화면 좌표 → 이미지 픽셀 좌표 */
+function toImagePoint(e) {
+  const r = anno.canvas.getBoundingClientRect();
+  return {
+    x: (e.clientX - r.left) * (anno.canvas.width / r.width),
+    y: (e.clientY - r.top) * (anno.canvas.height / r.height),
+  };
+}
+
+anno.canvas.addEventListener("pointerdown", e => {
+  const p = toImagePoint(e);
+  if (anno.tool === "text") { showTextInput(e, p); return; }
+  anno.canvas.setPointerCapture(e.pointerId);
+  anno.drawing = anno.tool === "pen"
+    ? { type: "pen", color: anno.color, pts: [p] }
+    : { type: anno.tool, color: anno.color, x1: p.x, y1: p.y, x2: p.x, y2: p.y };
+});
+anno.canvas.addEventListener("pointermove", e => {
+  if (!anno.drawing) return;
+  const p = toImagePoint(e);
+  if (anno.drawing.type === "pen") anno.drawing.pts.push(p);
+  else { anno.drawing.x2 = p.x; anno.drawing.y2 = p.y; }
+  redraw();
+});
+anno.canvas.addEventListener("pointerup", () => {
+  if (!anno.drawing) return;
+  anno.shapes.push(anno.drawing);
+  anno.drawing = null;
+  redraw();
+});
+
+function showTextInput(e, p) {
+  const wrap = document.getElementById("annoWrap").getBoundingClientRect();
+  anno.textInput.style.display = "block";
+  anno.textInput.style.left = (e.clientX - wrap.left) + "px";
+  anno.textInput.style.top = (e.clientY - wrap.top - 12) + "px";
+  anno.textInput.style.color = anno.color;
+  anno.textInput.value = "";
+  anno.textInput.focus();
+  anno.textInput.onkeydown = ev => {
+    if (ev.key !== "Enter") return;
+    ev.preventDefault();
+    if (anno.textInput.value.trim())
+      anno.shapes.push({ type: "text", color: anno.color, x: p.x, y: p.y, text: anno.textInput.value });
+    anno.textInput.style.display = "none";
+    redraw();
+  };
+}
+
+function paint(ctx, shapes) {
+  const scale = Math.max(2, anno.canvas.width / 400);
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  for (const s of shapes) {
+    ctx.strokeStyle = s.color;
+    ctx.fillStyle = s.color;
+    ctx.lineWidth = scale;
+    if (s.type === "pen") {
+      ctx.beginPath();
+      s.pts.forEach((p, i) => i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y));
+      ctx.stroke();
+    } else if (s.type === "rect") {
+      ctx.strokeRect(Math.min(s.x1, s.x2), Math.min(s.y1, s.y2), Math.abs(s.x2 - s.x1), Math.abs(s.y2 - s.y1));
+    } else if (s.type === "arrow") {
+      ctx.beginPath(); ctx.moveTo(s.x1, s.y1); ctx.lineTo(s.x2, s.y2); ctx.stroke();
+      const a = Math.atan2(s.y2 - s.y1, s.x2 - s.x1), h = scale * 6;
+      ctx.beginPath();
+      ctx.moveTo(s.x2, s.y2);
+      ctx.lineTo(s.x2 - h * Math.cos(a - 0.4), s.y2 - h * Math.sin(a - 0.4));
+      ctx.lineTo(s.x2 - h * Math.cos(a + 0.4), s.y2 - h * Math.sin(a + 0.4));
+      ctx.closePath(); ctx.fill();
+    } else if (s.type === "text") {
+      ctx.font = (scale * 7) + "px 'Malgun Gothic', sans-serif";
+      ctx.fillText(s.text, s.x, s.y);
+    }
+  }
+}
+
+function redraw() {
+  const ctx = anno.canvas.getContext("2d");
+  ctx.clearRect(0, 0, anno.canvas.width, anno.canvas.height);
+  paint(ctx, anno.drawing ? anno.shapes.concat([anno.drawing]) : anno.shapes);
+}
+
+function sendAnnotated() {
+  const out = document.createElement("canvas");
+  out.width = anno.canvas.width;
+  out.height = anno.canvas.height;
+  const ctx = out.getContext("2d");
+  ctx.drawImage(anno.img, 0, 0, out.width, out.height);
+  paint(ctx, anno.shapes);
+
+  const text = document.getElementById("annoText").value.trim();
+  const dataUrl = out.toDataURL("image/png");
+  addEl("msg user").textContent = "🖼 " + (text || "화면 주석 질문") + " (주석 이미지 첨부)";
+  const preview = addEl("msg assistant", "div");
+  preview.style.padding = "4px";
+  const thumb = document.createElement("img");
+  thumb.src = dataUrl;
+  thumb.style.maxWidth = "100%";
+  thumb.style.borderRadius = "6px";
+  preview.appendChild(thumb);
+
+  closeAnnotate();
+  setBusy(true);
+  currentAssistant = null;
+  post({ type: "sendAnnotated", text, dataUrl });
+}
+
+window.chrome?.webview?.addEventListener("message", e => handleHostMessage(e.data));
+post({ type: "uiReady" });
+</script>
+</body>
+</html>

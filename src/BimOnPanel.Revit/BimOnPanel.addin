@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<RevitAddIns>
+  <AddIn Type="Application">
+    <Name>BimOn Panel</Name>
+    <Assembly>BimOnPanel.Revit.dll</Assembly>
+    <AddInId>8f3a2b1c-6d4e-4a90-9c21-b5e7d0f1a2b3</AddInId>
+    <FullClassName>BimOnPanel.Revit.App</FullClassName>
+    <VendorId>PARK</VendorId>
+    <VendorDescription>Park Jung Geun (sojunbeer119@gmail.com) — BimOn Panel (Powered by Claude)</VendorDescription>
+  </AddIn>
+</RevitAddIns>

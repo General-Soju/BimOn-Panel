@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "BimOn-AutoCAD": {
+      "command": "%APPDATA%\\BimOnAI\\BimOnMcpBridge.exe",
+      "args": ["--target", "autocad"]
+    }
+  }
+}

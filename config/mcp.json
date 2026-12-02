@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "BimOn-Revit": {
+      "command": "%APPDATA%\\BimOnAI\\BimOnMcpBridge.exe",
+      "args": ["--target", "revit"]
+    }
+  }
+}

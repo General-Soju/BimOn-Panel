@@ -1,0 +1,28 @@
+# .NET
+bin/
+obj/
+*.user
+*.suo
+.vs/
+
+# Node (Plan B 사이드카)
+node_modules/
+
+# 로컬 산출물
+*.log
+TestResults/
+dist/
+
+# Local account data, execution evidence and editor state
+artifacts/
+.env
+.env.*
+!.env.example
+*.pfx
+*.pem
+*.key
+*.bak
+*.tmp
+.codex/
+.agents/
+.vibe-navigator/

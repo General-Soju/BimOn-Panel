@@ -1,0 +1,58 @@
+﻿
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.0.31903.59
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BimOnPanel.Contracts", "BimOnPanel.Contracts\BimOnPanel.Contracts.csproj", "{0A060CCC-82DA-490E-A93B-C46673C1B53B}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BimOnPanel.Engine", "BimOnPanel.Engine\BimOnPanel.Engine.csproj", "{2862E57A-EE08-4451-8992-76517F90533B}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BimOnPanel.Spike", "BimOnPanel.Spike\BimOnPanel.Spike.csproj", "{0D2E1B7A-D16D-4405-8EF6-BCEE01EEA159}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BimOnPanel.Engine.Tests", "BimOnPanel.Engine.Tests\BimOnPanel.Engine.Tests.csproj", "{8647CADB-FFE0-44EB-96C8-37C670ABDE57}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BimOnPanel.Revit", "BimOnPanel.Revit\BimOnPanel.Revit.csproj", "{81F714FC-93D1-4822-8735-403C29D0782D}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BimOnPanel.Shell", "BimOnPanel.Shell\BimOnPanel.Shell.csproj", "{A777577B-570F-47AA-A3D3-DAB82C4C086E}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BimOnPanel.AutoCAD", "BimOnPanel.AutoCAD\BimOnPanel.AutoCAD.csproj", "{6949CB90-3FC5-44DC-8603-249F31236A51}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|Any CPU = Debug|Any CPU
+		Release|Any CPU = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(SolutionProperties) = preSolution
+		HideSolutionNode = FALSE
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{0A060CCC-82DA-490E-A93B-C46673C1B53B}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{0A060CCC-82DA-490E-A93B-C46673C1B53B}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{0A060CCC-82DA-490E-A93B-C46673C1B53B}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{0A060CCC-82DA-490E-A93B-C46673C1B53B}.Release|Any CPU.Build.0 = Release|Any CPU
+		{2862E57A-EE08-4451-8992-76517F90533B}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{2862E57A-EE08-4451-8992-76517F90533B}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{2862E57A-EE08-4451-8992-76517F90533B}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{2862E57A-EE08-4451-8992-76517F90533B}.Release|Any CPU.Build.0 = Release|Any CPU
+		{0D2E1B7A-D16D-4405-8EF6-BCEE01EEA159}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{0D2E1B7A-D16D-4405-8EF6-BCEE01EEA159}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{0D2E1B7A-D16D-4405-8EF6-BCEE01EEA159}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{0D2E1B7A-D16D-4405-8EF6-BCEE01EEA159}.Release|Any CPU.Build.0 = Release|Any CPU
+		{8647CADB-FFE0-44EB-96C8-37C670ABDE57}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{8647CADB-FFE0-44EB-96C8-37C670ABDE57}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{8647CADB-FFE0-44EB-96C8-37C670ABDE57}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{8647CADB-FFE0-44EB-96C8-37C670ABDE57}.Release|Any CPU.Build.0 = Release|Any CPU
+		{81F714FC-93D1-4822-8735-403C29D0782D}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{81F714FC-93D1-4822-8735-403C29D0782D}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{81F714FC-93D1-4822-8735-403C29D0782D}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{81F714FC-93D1-4822-8735-403C29D0782D}.Release|Any CPU.Build.0 = Release|Any CPU
+		{A777577B-570F-47AA-A3D3-DAB82C4C086E}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{A777577B-570F-47AA-A3D3-DAB82C4C086E}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{A777577B-570F-47AA-A3D3-DAB82C4C086E}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{A777577B-570F-47AA-A3D3-DAB82C4C086E}.Release|Any CPU.Build.0 = Release|Any CPU
+		{6949CB90-3FC5-44DC-8603-249F31236A51}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{6949CB90-3FC5-44DC-8603-249F31236A51}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{6949CB90-3FC5-44DC-8603-249F31236A51}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{6949CB90-3FC5-44DC-8603-249F31236A51}.Release|Any CPU.Build.0 = Release|Any CPU
+	EndGlobalSection
+EndGlobal
